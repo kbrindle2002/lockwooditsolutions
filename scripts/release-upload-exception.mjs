@@ -1,5 +1,5 @@
-export const RELEASE_PARENT = '5d0e8a38f7e731cdacdbf5e1e58beeecbb73b4a1';
-export const RELEASE_PARENT_TREE = '5c65588e11f6bc0a9a68975c9e935a3a3bcafcb9';
+export const RELEASE_PARENT = 'a5dce6e15f108f00bb523ba5cd261eacec660049';
+export const RELEASE_PARENT_TREE = 'cfbcfbcc07aa703f2916d9862327542ce82b3358';
 export const PRIOR_RUNS = Object.freeze([
   Object.freeze({"id":47266649607,"head_sha":"8940b7e6b6d44d04be8684def0057af0f722399e","event":"push","conclusion":"success"}),
   Object.freeze({"id":47275360930,"head_sha":"0a815a67726e2da68e0da2b914233f5c493afa03","event":"push","conclusion":"success"}),
@@ -29,6 +29,8 @@ export const PRIOR_RUNS = Object.freeze([
   Object.freeze({"id":47369430091,"head_sha":"ef9fac36c4acefc63988211dc1ea0c0638c14a4b","event":"push","conclusion":"failure"}),
   Object.freeze({"id":47371175508,"head_sha":"07d18bde6af70d218be7a1a2bc70ab2987e56eb1","event":"push","conclusion":"success"}),
   Object.freeze({"id":47372252730,"head_sha":"5d0e8a38f7e731cdacdbf5e1e58beeecbb73b4a1","event":"push","conclusion":"failure"}),
+  Object.freeze({"id":47372648781,"head_sha":"e59ca0b153af9918bd163bf1ac49d1380ffaf0fe","event":"push","conclusion":"success"}),
+  Object.freeze({"id":47388754696,"head_sha":"a5dce6e15f108f00bb523ba5cd261eacec660049","event":"push","conclusion":"failure"}),
 ]);
 export function releasePublicationException(env, identity) {
   const approved=env.LITS_RELEASE_UPLOAD_TREE || '';
