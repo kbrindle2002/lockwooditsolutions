@@ -37,7 +37,7 @@ class Fixture:
         self.archive, self.manifest = package(self.commit)
         self.rollback, self.rollback_manifest = package(p.BASELINE)
         self.data = {'commits/main': {'sha': self.commit}, 'actions/variables': {'variables': [
-            {'name':'LITS_DEPLOYMENT_ENABLED','value':'false'}]}}
+            {'name':'LITS_DEPLOYMENT_ENABLED','value':'false'},{'name':'LITS_PREVIEW_REHEARSAL_ENABLED','value':'false'}]}}
         for name,job in [('azure-static-web-apps.yml','close_preview'),('rollback.yml','rollback')]:
             condition="false && vars.LITS_DEPLOYMENT_ENABLED == 'true'"
             if job=='rollback': condition+=" && github.ref == 'refs/heads/main'"
@@ -65,6 +65,16 @@ class Fixture:
             'user':{'id':6154415,'login':'kbrindle2002'},'environments':[{'id':29526322689,'name':'lits-production'}]}]
         self.data[f'releases/tags/{p.RELEASE_TAG}']={'target_commitish':p.BASELINE,'assets':[
             {'name':p.ASSET_NAME,'digest':'sha256:'+p.sha(self.rollback)}]}
+        self.data[f'actions/runs/{p.REHEARSAL_RUN}']={'id':p.REHEARSAL_RUN,'head_sha':p.REHEARSAL_CONTROLLER,
+            'path':'.github/workflows/preview-recovery.yml','event':'workflow_dispatch','head_branch':'main',
+            'run_attempt':1,'status':'completed','conclusion':'success'}
+        self.data[f'actions/runs/{p.REHEARSAL_RUN}/jobs']={'total_count':2,'jobs':[
+            {'name':'verify','conclusion':'success'},{'name':'rehearse','conclusion':'success'}]}
+        self.data[f'actions/runs/{p.REHEARSAL_RUN}/approvals']=[{'state':'approved',
+            'comment':f'APPROVE PREVIEW RECOVERY lits-production {p.PREVIEW_NAME} {p.BASELINE} {self.rollback_manifest} run:{p.REHEARSAL_RUN} attempt:1',
+            'user':{'id':6154415,'login':'kbrindle2002'},'environments':[{'id':29526322689,'name':'lits-production'}]}]
+        self.azure_environments=[{'name':'default','status':'Ready','hostname':p.PRODUCTION_HOST,'lastUpdatedOn':p.PRODUCTION_UPDATED}]
+    def environments(self): return copy.deepcopy(self.azure_environments)
     def read(self, endpoint): return copy.deepcopy(self.data[endpoint])
     def recovery(self): return self.rollback
 
@@ -76,12 +86,22 @@ class Tests(unittest.TestCase):
             archive=Path(tmp)/'rollback.zip'; archive.write_bytes(f.rollback)
             with patch.object(p,'ROLLBACK_HASH',p.sha(f.rollback)), patch.object(p,'MANIFEST_HASH',f.rollback_manifest), \
                  patch.object(p.subprocess,'run',denied):
-                return p.check(f,archive,now or datetime(2026,12,4,6,tzinfo=timezone.utc))
+                return p.check(f,archive,now or datetime(2026,12,4,6,tzinfo=timezone.utc),azure=f)
     def test_stops_at_approval(self):
         r=self.run_fixture(); self.assertTrue(r['status'].startswith('PASS')); self.assertEqual(r['live_release'],p.BASELINE); self.assertNotEqual(r['repository_head'],r['live_release'])
         self.assertEqual(r['next_artifact_upload_after'],'2026-12-05T05:00:00+00:00')
     def test_rejects_unsafe_or_stale_states(self):
         changes = {
+            'preview_flag':lambda f:f.data['actions/variables']['variables'][1].update(value='true'),
+            'failed_rehearsal':lambda f:f.data[f'actions/runs/{p.REHEARSAL_RUN}'].update(conclusion='failure'),
+            'wrong_rehearsal_source':lambda f:f.data[f'actions/runs/{p.REHEARSAL_RUN}'].update(head_sha='a'*40),
+            'rehearsal_retry':lambda f:f.data[f'actions/runs/{p.REHEARSAL_RUN}'].update(run_attempt=2),
+            'preview_still_exists':lambda f:f.azure_environments.append({'name':p.PREVIEW_NAME}),
+            'production_changed':lambda f:f.azure_environments[0].update(lastUpdatedOn='2027-01-01'),
+            'production_unhealthy':lambda f:f.azure_environments[0].update(status='Failed'),
+            'missing_preview_approval':lambda f:f.data[f'actions/runs/{p.REHEARSAL_RUN}/approvals'].clear(),
+            'wrong_preview_target':lambda f:f.data[f'actions/runs/{p.REHEARSAL_RUN}/approvals'][0].update(comment='wrong'),
+            'failed_preview_verification':lambda f:f.data[f'actions/runs/{p.REHEARSAL_RUN}/jobs']['jobs'][1].update(conclusion='failure'),
             'enabled':lambda f:f.data['actions/variables']['variables'][0].update(value='true'),
             'temporary_exception':lambda f:f.data['actions/variables']['variables'].append({'name':'LITS_RELEASE_UPLOAD_TREE','value':'a'*40}),
             'missing_lock':lambda f:f.data['contents/.github/workflows/rollback.yml'].update(content=''),
@@ -110,6 +130,23 @@ class Tests(unittest.TestCase):
     def test_no_expiring_actions_artifact_dependency(self):
         # Fixture provides no Actions artifact metadata/download endpoint at all.
         self.assertEqual(self.run_fixture(now=datetime(2030,1,1,tzinfo=timezone.utc))['recovery_source'],p.RELEASE_TAG+'/'+p.ASSET_NAME)
+    def test_completed_evidence_is_reported_without_new_email(self):
+        r=self.run_fixture()
+        self.assertEqual(r['email_delivery']['request_id'],'57374797-fb9f-4cbf-97d8-e6512a638eb5')
+        self.assertIn('owner-provided inbox screenshot',r['email_delivery']['status'])
+        self.assertEqual(r['preview_recovery']['run'],47357320397)
+        self.assertEqual(r['preview_recovery']['cleanup'],'preview absent')
+        self.assertIn('not production-outage recovery',r['preview_recovery']['scope'])
+        self.assertFalse(any('has not been retested' in gap or 'Azure recovery has not been executed' in gap for gap in r['remaining']))
+    def test_azure_transport_is_only_fixed_environment_list(self):
+        import types
+        calls=[]
+        def transport(args,**kwargs):
+            calls.append(args);return types.SimpleNamespace(returncode=0,stdout=b'[]')
+        with patch.object(p.subprocess,'run',transport):
+            self.assertEqual(p.ReadOnlyAzure().environments(),[])
+        self.assertIn('list',calls[0]);self.assertIn('11c0df7d-0040-485d-ad7f-1a48a8e0061f',calls[0])
+        self.assertFalse(any(x in calls[0] for x in ['delete','set','secrets','deploy']))
     def test_comments_cannot_satisfy_lock(self):
         with self.assertRaises(ValueError):
             p.job_condition("# false && vars.LITS_DEPLOYMENT_ENABLED == 'true'",'rollback')
