@@ -6,8 +6,8 @@ function fixture() {
   return {env:{LITS_RELEASE_UPLOAD_TREE:'a'.repeat(40),GITHUB_REPOSITORY:'kbrindle2002/lockwooditsolutions',GITHUB_EVENT_NAME:'push',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:'b'.repeat(40)},
     identity:{tree:'a'.repeat(40),head:'b'.repeat(40),parents:[RELEASE_PARENT],parentTree:RELEASE_PARENT_TREE}};
 }
-const prior=()=>PRIOR_RUNS.map(r=>({...r,head_branch:'main',event:'push',run_attempt:1,status:'completed'}));
-test('exact publication and three exact prior runs accepted',()=>{
+const prior=()=>PRIOR_RUNS.map(r=>({...r,head_branch:'main',run_attempt:1,status:'completed'}));
+test('exact publication and eight exact prior runs accepted',()=>{
   const f=fixture();assert.equal(releasePublicationException(f.env,f.identity),true);
   const seen=new Set();for(const r of prior()) waiveReleaseRun(r,seen);completeReleaseHistory(seen);
 });
