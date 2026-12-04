@@ -3,6 +3,7 @@ import sys
 sys.dont_write_bytecode = True
 import copy
 import importlib.util
+import itertools
 from pathlib import Path
 import socket
 import subprocess
@@ -14,11 +15,12 @@ socket.socket = socket.create_connection = subprocess.run = subprocess.Popen = d
 spec = importlib.util.spec_from_file_location('timing', Path(__file__).with_name('production-rehearsal-timing.py'))
 t = importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
 ROOT = Path(__file__).resolve().parents[1]
+CONDITION = "vars.LITS_PRODUCTION_RECOVERY_REHEARSAL_ENABLED == 'true' && vars.LITS_DEPLOYMENT_ENABLED == 'false' && vars.LITS_PREVIEW_REHEARSAL_ENABLED == 'false' && github.ref == 'refs/heads/main'"
 def validate(w):
     assert set(w['on']) == {'workflow_dispatch'}
     assert w['concurrency'] == {'group':'lockwood-artifact-upload','cancel-in-progress':'false'}
     j = w['jobs']['rehearsal']
-    assert j['if'] == "false && vars.LITS_PRODUCTION_RECOVERY_REHEARSAL_ENABLED == 'true' && vars.LITS_DEPLOYMENT_ENABLED == 'false' && vars.LITS_PREVIEW_REHEARSAL_ENABLED == 'false' && github.ref == 'refs/heads/main'"
+    assert j['if'] == CONDITION
     assert j['environment'] == 'lits-production'
     steps=j['steps']; ids={s['id']:s for s in steps if 'id' in s}
     assert [s['id'] for s in steps if 'id' in s] == ['clock','fault','observed','restore','verified']
@@ -42,6 +44,28 @@ def validate(w):
 class Tests(unittest.TestCase):
     def workflow(self): return yaml.load((ROOT/'.github/workflows/production-outage-rehearsal.yml').read_text(),Loader=yaml.BaseLoader)
     def test_workflow(self): validate(self.workflow())
+    def test_enable_condition_matrix(self):
+        expression=self.workflow()['jobs']['rehearsal']['if']
+        count=0
+        for rehearsal,production,preview,ref in itertools.product(
+                ['true','false','',None],['true','false','',None],
+                ['true','false','',None],['refs/heads/main','refs/heads/other','refs/pull/1/merge']):
+            translated=expression
+            for name,value in [('vars.LITS_PRODUCTION_RECOVERY_REHEARSAL_ENABLED',rehearsal),
+                    ('vars.LITS_DEPLOYMENT_ENABLED',production),
+                    ('vars.LITS_PREVIEW_REHEARSAL_ENABLED',preview),('github.ref',ref)]:
+                translated=translated.replace(name,repr(value))
+            actual=eval(translated.replace('&&','and'),{'__builtins__':{}},{})
+            self.assertEqual(actual,rehearsal=='true' and production==preview=='false' and ref=='refs/heads/main')
+            count+=1
+        self.assertEqual(count,192)
+    def test_owner_and_exact_release_gate(self):
+        steps=self.workflow()['jobs']['rehearsal']['steps']
+        gate=next(s for s in steps if 'check-deployment-gate.mjs' in s.get('run',''))
+        self.assertEqual(gate['run'],'env GITHUB_SHA=bbf72c1930dff37a0b092710f1303152948f1940 node scripts/check-deployment-gate.mjs')
+        self.assertEqual(gate['env']['LITS_ENVIRONMENT'],'lits-production')
+        self.assertEqual(gate['env']['LITS_MANIFEST_SHA256'],'5e53488d3d34094fd5978adec2596354741c1aec9277ef4c25e0d5a741b48fde')
+        self.assertTrue(any(s.get('run')=='python scripts/prepare-production-recovery.py rollback-input/validated-site-47319023576-1.zip release' for s in steps))
     def test_rejects_unsafe_mutations(self):
         for name,field,value in [('restore','if',"${{ success() }}"),('fault','timeout-minutes','15'),('restore','continue-on-error','false')]:
             w=self.workflow();next(s for s in w['jobs']['rehearsal']['steps'] if s.get('id')==name)[field]=value

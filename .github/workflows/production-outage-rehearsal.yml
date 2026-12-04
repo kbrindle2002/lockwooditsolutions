@@ -1,5 +1,5 @@
-name: Locked homepage outage and exact recovery rehearsal
-# Exact retained production ZIP; restore job remains unconditionally locked.
+name: Gated homepage outage and exact recovery rehearsal
+# Exact retained production ZIP; dedicated enable flag and owner approval required.
 # Outer ZIP and manifest digests are pinned in prepare-production-recovery.py.
 # Required production approval comment, substituting the actual run and attempt:
 # APPROVE OWNER lits-production bbf72c1930dff37a0b092710f1303152948f1940 5e53488d3d34094fd5978adec2596354741c1aec9277ef4c25e0d5a741b48fde run:<id> attempt:<attempt>
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   rehearsal:
-    if: false && vars.LITS_PRODUCTION_RECOVERY_REHEARSAL_ENABLED == 'true' && vars.LITS_DEPLOYMENT_ENABLED == 'false' && vars.LITS_PREVIEW_REHEARSAL_ENABLED == 'false' && github.ref == 'refs/heads/main'
+    if: vars.LITS_PRODUCTION_RECOVERY_REHEARSAL_ENABLED == 'true' && vars.LITS_DEPLOYMENT_ENABLED == 'false' && vars.LITS_PREVIEW_REHEARSAL_ENABLED == 'false' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
