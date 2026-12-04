@@ -1,0 +1,93 @@
+name: Deploy exact validated 3da400e artifact
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lockwood-artifact-upload
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify exact validation provenance and expiry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/validated-release.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: kbrindle2002/lockwooditsolutions
+          run-id: 47277990103
+          artifact-ids: 15814074458
+          path: release
+          merge-multiple: true
+      - name: Verify exact artifact payload
+        env:
+          EXPECTED_COMMIT: 3da400e54ad3304f0cbb8ad467d5e3d7d75d69d3
+          EXPECTED_MANIFEST_SHA256: 913410b85a726b0b109510cca1bdf340cef9160e398691df93399c459a4f0602
+        run: node scripts/release-artifact.mjs verify
+  deploy:
+    # Remains disabled until a separately authorized repository variable change.
+    if: vars.LITS_DEPLOYMENT_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    environment: lits-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Require exact owner approval for artifact and this deployment run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LITS_ENVIRONMENT: lits-production
+          LITS_MANIFEST_SHA256: 913410b85a726b0b109510cca1bdf340cef9160e398691df93399c459a4f0602
+        run: env GITHUB_SHA=3da400e54ad3304f0cbb8ad467d5e3d7d75d69d3 node scripts/check-deployment-gate.mjs
+      - name: Recheck artifact provenance and expiry after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/validated-release.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: kbrindle2002/lockwooditsolutions
+          run-id: 47277990103
+          artifact-ids: 15814074458
+          path: release
+          merge-multiple: true
+      - name: Reverify exact payload immediately before upload
+        env:
+          EXPECTED_COMMIT: 3da400e54ad3304f0cbb8ad467d5e3d7d75d69d3
+          EXPECTED_MANIFEST_SHA256: 913410b85a726b0b109510cca1bdf340cef9160e398691df93399c459a4f0602
+        run: node scripts/release-artifact.mjs verify
+      - name: Upload verified payload without rebuilding
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.LITS_SWA_DEPLOYMENT_TOKEN }}
+          action: upload
+          app_location: release/app
+          api_location: release/api
+          output_location: ''
+          skip_app_build: true
+          skip_api_build: true
+          production_branch: main
