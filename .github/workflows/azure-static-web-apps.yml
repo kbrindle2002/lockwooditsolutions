@@ -33,6 +33,8 @@ jobs:
         run: python -m pip install --disable-pip-version-check PyYAML==6.0.3
       - name: Check workflow protections offline
         run: python scripts/check-rollback-ci.py
+      - name: Test production release condition offline
+        run: python scripts/release-enabling.test.py
       - name: Test recovery preparation offline
         run: python scripts/prepare-rollback.test.py
       - name: Acquire pinned existing test image
@@ -136,12 +138,11 @@ jobs:
           include-hidden-files: true
 
   deploy:
-    # Preparation lock: only a separately approved workflow change may remove false.
-    # Repository variables, successful validation, or manual approval cannot enable this job.
+    # Production only: separately authorized variable change and exact owner approval required.
+    # Preview deployment, cleanup, and rollback remain unconditionally locked.
     if: >-
-      false && vars.LITS_DEPLOYMENT_ENABLED == 'true' &&
-      (github.event_name == 'push' ||
-      (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository))
+      vars.LITS_DEPLOYMENT_ENABLED == 'true' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 15

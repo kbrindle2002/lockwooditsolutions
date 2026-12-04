@@ -18,8 +18,10 @@ def validate(recovery, release, ci):
     assert job['if'] == "false && vars.LITS_DEPLOYMENT_ENABLED == 'true' && github.ref == 'refs/heads/main'"
     assert job['environment'] == 'lits-production'
     assert job['permissions'] == {'contents': 'read', 'actions': 'read'}
-    for name in ['deploy', 'close_preview']:
-        assert release['jobs'][name]['if'].startswith("false && vars.LITS_DEPLOYMENT_ENABLED == 'true'")
+    production = "vars.LITS_DEPLOYMENT_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    deploy_condition = ' '.join(release['jobs']['deploy']['if'].split())
+    assert deploy_condition == production or deploy_condition.startswith("false && vars.LITS_DEPLOYMENT_ENABLED == 'true'")
+    assert release['jobs']['close_preview']['if'].startswith("false && vars.LITS_DEPLOYMENT_ENABLED == 'true'")
     steps = job['steps']
     assert steps[0]['with'] == {'persist-credentials': 'false', 'ref': '${{ github.sha }}'}
     runs = [s['run'] for s in steps if 'run' in s]
