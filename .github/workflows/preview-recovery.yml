@@ -1,0 +1,96 @@
+name: Locked exact-production preview recovery rehearsal
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lockwood-artifact-upload
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download exact retained production ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download lits-production-bbf72c1 --repo kbrindle2002/lockwooditsolutions --pattern validated-site-47319023576-1.zip --dir recovery-input
+      - name: Prepare exact recovery without rebuilding
+        run: python scripts/prepare-production-recovery.py recovery-input/validated-site-47319023576-1.zip release
+      - name: Verify restored payload
+        env:
+          EXPECTED_COMMIT: bbf72c1930dff37a0b092710f1303152948f1940
+          EXPECTED_MANIFEST_SHA256: 5e53488d3d34094fd5978adec2596354741c1aec9277ef4c25e0d5a741b48fde
+        run: node scripts/release-artifact.mjs verify
+      - name: Print preview-specific approval for a future authorized rehearsal
+        run: >-
+          node --input-type=module -e 'import {previewApproval} from "./scripts/preview-recovery-policy.mjs";
+          console.log(previewApproval({run:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT}));'
+  rehearse:
+    # Additional literal lock: no variable or owner approval alone can start upload.
+    if: false && vars.LITS_PREVIEW_REHEARSAL_ENABLED == 'true' && vars.LITS_DEPLOYMENT_ENABLED == 'false' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    # Existing main-branch owner gate; Azure destination is explicitly preview below.
+    environment: lits-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Require exact preview-target owner approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LITS_DEPLOYMENT_ENABLED: ${{ vars.LITS_DEPLOYMENT_ENABLED }}
+          LITS_PREVIEW_REHEARSAL_ENABLED: ${{ vars.LITS_PREVIEW_REHEARSAL_ENABLED }}
+        run: node scripts/preview-recovery-policy.mjs
+      - name: Download exact retained production ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download lits-production-bbf72c1 --repo kbrindle2002/lockwooditsolutions --pattern validated-site-47319023576-1.zip --dir recovery-input
+      - name: Prepare exact recovery without rebuilding
+        run: python scripts/prepare-production-recovery.py recovery-input/validated-site-47319023576-1.zip release
+      - name: Verify restored payload immediately before upload
+        env:
+          EXPECTED_COMMIT: bbf72c1930dff37a0b092710f1303152948f1940
+          EXPECTED_MANIFEST_SHA256: 5e53488d3d34094fd5978adec2596354741c1aec9277ef4c25e0d5a741b48fde
+        run: node scripts/release-artifact.mjs verify
+      - name: Restore only the fixed named preview
+        id: restore
+        uses: Azure/static-web-apps-deploy@4d27395796ac319302594769cfe812bd207490b1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.LITS_SWA_DEPLOYMENT_TOKEN }}
+          action: upload
+          deployment_environment: recovery-bbf72c1
+          app_location: release/app
+          api_location: release/api
+          output_location: ''
+          skip_app_build: true
+          skip_api_build: true
+      - name: Verify named preview and unchanged production without sending mail
+        env:
+          PREVIEW_URL: ${{ steps.restore.outputs.static_web_app_url }}
+        run: node scripts/verify-preview-recovery.mjs
