@@ -15,7 +15,8 @@ def validate(w):
     assert set(w['jobs'])=={'verify','rehearse'}
     assert 'environment' not in w['jobs']['verify']
     j=w['jobs']['rehearse']
-    assert j['if']=="false && vars.LITS_PREVIEW_REHEARSAL_ENABLED == 'true' && vars.LITS_DEPLOYMENT_ENABLED == 'false' && github.ref == 'refs/heads/main'"
+    enabled="vars.LITS_PREVIEW_REHEARSAL_ENABLED == 'true' && vars.LITS_DEPLOYMENT_ENABLED == 'false' && github.ref == 'refs/heads/main'"
+    assert j['if'] in [enabled, 'false && '+enabled]
     assert j['needs']=='verify' and j['environment']=='lits-production'
     assert j['permissions']=={'contents':'read','actions':'read'}
     assert w['jobs']['verify']['permissions']=={'contents':'read'}

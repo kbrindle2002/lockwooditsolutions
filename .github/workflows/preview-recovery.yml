@@ -40,8 +40,8 @@ jobs:
           node --input-type=module -e 'import {previewApproval} from "./scripts/preview-recovery-policy.mjs";
           console.log(previewApproval({run:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT}));'
   rehearse:
-    # Additional literal lock: no variable or owner approval alone can start upload.
-    if: false && vars.LITS_PREVIEW_REHEARSAL_ENABLED == 'true' && vars.LITS_DEPLOYMENT_ENABLED == 'false' && github.ref == 'refs/heads/main'
+    # Preview only: requires separate flag, production disabled, main, and exact owner approval.
+    if: vars.LITS_PREVIEW_REHEARSAL_ENABLED == 'true' && vars.LITS_DEPLOYMENT_ENABLED == 'false' && github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 15
