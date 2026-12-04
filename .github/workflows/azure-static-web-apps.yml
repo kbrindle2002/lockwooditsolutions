@@ -35,6 +35,10 @@ jobs:
         run: python scripts/check-rollback-ci.py
       - name: Test preview rehearsal enabling condition offline
         run: python scripts/rehearsal-condition.test.py
+      - name: Check locked production recovery rehearsal offline
+        run: python scripts/check-production-rehearsal.py
+      - name: Test homepage-only fault preparation offline
+        run: python scripts/prepare-production-fault.test.py
       - name: Check preview-recovery workflow offline
         run: python scripts/check-preview-recovery.py
       - name: Check deployment-only workflow offline
@@ -64,7 +68,7 @@ jobs:
           --mount "type=bind,source=$PWD/scripts,target=/tests,readonly"
           --mount "type=bind,source=$PWD/staticwebapp.config.json,target=/staticwebapp.config.json,readonly"
           --workdir=/tests --entrypoint=node "$LITS_TEST_IMAGE"
-          --test deployment-policy.test.mjs rollback-upload-exception.test.mjs release-upload-exception.test.mjs validated-release.test.mjs static-config.test.mjs preview-recovery.test.mjs
+          --test deployment-policy.test.mjs rollback-upload-exception.test.mjs release-upload-exception.test.mjs validated-release.test.mjs static-config.test.mjs preview-recovery.test.mjs verify-production-recovery.test.mjs
 
   validate:
     name: Validate website and API
@@ -121,7 +125,7 @@ jobs:
           --mount "type=bind,source=$PWD/scripts,target=/tests,readonly"
           --mount "type=bind,source=$PWD/staticwebapp.config.json,target=/staticwebapp.config.json,readonly"
           --workdir=/tests --entrypoint=node "$LITS_TEST_IMAGE"
-          --test deployment-policy.test.mjs rollback-upload-exception.test.mjs release-upload-exception.test.mjs validated-release.test.mjs static-config.test.mjs preview-recovery.test.mjs
+          --test deployment-policy.test.mjs rollback-upload-exception.test.mjs release-upload-exception.test.mjs validated-release.test.mjs static-config.test.mjs preview-recovery.test.mjs verify-production-recovery.test.mjs
       - name: Test packaged API with networking disabled
         env:
           LITS_TEST_IMAGE: ${{ vars.LITS_TEST_IMAGE }}
