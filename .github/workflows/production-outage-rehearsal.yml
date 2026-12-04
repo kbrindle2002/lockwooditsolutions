@@ -76,6 +76,12 @@ jobs:
           skip_app_build: true
           skip_api_build: true
           production_branch: main
+      # The baseline read can still be cached for 30 seconds after upload succeeds.
+      # Delay once before observing; never poll or re-upload on a mismatch.
+      - name: Allow observed homepage cache lifetime to elapse after fault
+        if: ${{ success() && steps.fault.outcome == 'success' }}
+        timeout-minutes: 1
+        run: python scripts/production-rehearsal-timing.py settle
       - name: Observe the controlled fault without submitting mail
         id: observed
         if: ${{ success() && steps.fault.outcome == 'success' }}
@@ -97,6 +103,10 @@ jobs:
           skip_app_build: true
           skip_api_build: true
           production_branch: main
+      - name: Allow observed homepage cache lifetime to elapse after restore
+        if: ${{ always() && steps.restore.outcome == 'success' }}
+        timeout-minutes: 1
+        run: python scripts/production-rehearsal-timing.py settle
       - name: Verify healthy production after restore
         id: verified
         if: ${{ always() && steps.clock.outcome == 'success' }}

@@ -6,7 +6,7 @@ globalThis.fetch=()=>{throw Error('Live network prohibited');};
 const identity={"kind": "homepage-only-functional-outage", "changedFile": "app/index.html", "marker": "LITS-CONTROLLED-HOMEPAGE-OUTAGE-BBF72C1", "httpStatus": 200, "faultSha256": "802edd40fc76b0710691aaeda485ea93da4e1b5ed687d7e041545d15a374fe9b", "originalArchiveSha256": "5f1b4ce9a3275a72acfb23d13c96247b79d590f940042c930690d4013cf403b5", "originalManifestSha256": "5e53488d3d34094fd5978adec2596354741c1aec9277ef4c25e0d5a741b48fde"};
 const maintenance="<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Scheduled recovery rehearsal</title><h1>Scheduled recovery rehearsal</h1><p>LITS-CONTROLLED-HOMEPAGE-OUTAGE-BBF72C1</p><p>The homepage is temporarily unavailable. Contact and support remain available.</p><a href=\"/contact/\">Contact</a><a href=\"/support/\">Client support</a></html>";
 const hash=b=>createHash('sha256').update(b).digest('hex');
-function fixture(mode='ok') {
+function fixture(mode='ok',elapsed=()=>0) {
  const files={'/':'healthy','/contact/':'contact','/404.html':'missing'};
  const manifest={files:Object.entries(files).map(([p,b])=>({path:p==='/'?'app/index.html':p==='/contact/'?'app/contact/index.html':'app/404.html',sha256:hash(b)}))};
  const config={routes:[],globalHeaders:{}};let calls=0;const observations=[];
@@ -26,6 +26,8 @@ function fixture(mode='ok') {
    }
    if(mode==='unavailable-home' && p==='/')status=503;
    if(mode==='stale-canonical' && p==='/' && !parsed.searchParams.has('lits_recovery_observation'))body='healthy';
+   // Simulate an edge that retains baseline bytes despite client no-cache headers.
+   if(mode==='edge-cache' && p==='/' && elapsed()<30)body='healthy';
    return {status,headers:new Headers(),arrayBuffer:async()=>Buffer.from(body)};
  };
  return {manifest,config,transport,calls:()=>calls,observations};
@@ -49,4 +51,15 @@ for(const mode of ['unchanged-home','unavailable-home','stale-canonical'])test('
    return true;
  });
  assert.equal(f.calls(),1);
+});
+
+test('isolated stale-cache case fails before expiry without retry',async()=>{
+ const f=fixture('edge-cache',()=>20);
+ await assert.rejects(verifyFault(f.manifest,f.config,identity,f.transport),/canonical/);
+ assert.equal(f.calls(),1);
+});
+test('isolated settled-cache case passes one observation after fixed delay',async()=>{
+ const f=fixture('edge-cache',()=>35);
+ await verifyFault(f.manifest,f.config,identity,f.transport);
+ assert.equal(f.calls(),8);
 });

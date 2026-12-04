@@ -6,6 +6,11 @@ import sys
 import time
 
 STATE = Path('rehearsal-clock.json')
+SETTLE_SECONDS = 35  # Observed public homepage max-age=30 plus five seconds margin.
+
+def settle(sleeper=time.sleep):
+    # A fixed pre-observation delay, not a retry loop or an availability guarantee.
+    sleeper(SETTLE_SECONDS)
 
 def result(elapsed, fault, observed, restore, verified):
     if elapsed < 0:
@@ -29,6 +34,8 @@ if __name__ == '__main__':
         with STATE.open('x') as f:
             json.dump({'started': time.monotonic(), 'run': os.environ['GITHUB_RUN_ID'],
                        'attempt': os.environ['GITHUB_RUN_ATTEMPT']}, f)
+    elif sys.argv[1:] == ['settle']:
+        settle()
     elif sys.argv[1:] == ['finish']:
         state = json.loads(STATE.read_text())
         if state['run'] != os.environ['GITHUB_RUN_ID'] or state['attempt'] != '1' or os.environ['GITHUB_RUN_ATTEMPT'] != '1':
@@ -38,4 +45,4 @@ if __name__ == '__main__':
         print(json.dumps(r, indent=2))
         sys.exit(0 if r['passed'] else 1)
     else:
-        raise ValueError('Expected start or finish')
+        raise ValueError('Expected start, settle or finish')

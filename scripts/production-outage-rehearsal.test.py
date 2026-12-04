@@ -40,10 +40,27 @@ def validate(w):
     assert steps[-1]['if']==ids['restore']['if']
     assert steps[-1]['run']=='python scripts/production-rehearsal-timing.py finish'
     assert ids['observed']['run']=='node scripts/verify-production-fault.mjs'
+    waits=[s for s in steps if s.get('run')=='python scripts/production-rehearsal-timing.py settle']
+    assert len(waits)==2
+    assert steps.index(ids['fault']) < steps.index(waits[0]) < steps.index(ids['observed'])
+    assert steps.index(ids['restore']) < steps.index(waits[1]) < steps.index(ids['verified'])
+    assert waits[0]['if']=="${{ success() && steps.fault.outcome == 'success' }}"
+    assert waits[1]['if']=="${{ always() && steps.restore.outcome == 'success' }}"
+    assert all(s['timeout-minutes']=='1' for s in waits)
 
 class Tests(unittest.TestCase):
     def workflow(self): return yaml.load((ROOT/'.github/workflows/production-outage-rehearsal.yml').read_text(),Loader=yaml.BaseLoader)
     def test_workflow(self): validate(self.workflow())
+    def test_settling_is_one_fixed_delay_without_live_sleep(self):
+        calls=[];t.settle(calls.append)
+        self.assertEqual(calls,[35])
+        # Both fixed delays remain included in the existing elapsed time budget.
+        self.assertTrue(t.result(38.458+2*calls[0],*(['success']*4))['passed'])
+    def test_settling_cannot_be_removed_or_reordered(self):
+        w=self.workflow();steps=w['jobs']['rehearsal']['steps']
+        wait=next(s for s in steps if s.get('run')=='python scripts/production-rehearsal-timing.py settle')
+        steps.remove(wait)
+        with self.assertRaises(AssertionError):validate(w)
     def test_enable_condition_matrix(self):
         expression=self.workflow()['jobs']['rehearsal']['if']
         count=0
