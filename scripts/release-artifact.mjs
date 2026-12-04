@@ -59,7 +59,7 @@ if (mode === 'package') {
   if (process.env.GITHUB_STEP_SUMMARY) {
     const environment = process.env.GITHUB_EVENT_NAME === 'push' ? 'lits-production' : 'lits-preview';
     await appendFile(process.env.GITHUB_STEP_SUMMARY,
-      `Validated package candidate\n\nCommit: ${commit}\n\nManifest SHA-256: ${hash(manifest)}\n\nAfter validation succeeds, an independent human reviewer must approve with this exact comment:\n\nAPPROVE ${environment} ${commit} ${hash(manifest)} run:${process.env.GITHUB_RUN_ID} attempt:${process.env.GITHUB_RUN_ATTEMPT}\n\nUpload occurs only after all validation succeeds.\n`);
+      `Validated package candidate\n\nCommit: ${commit}\n\nManifest SHA-256: ${hash(manifest)}\n\nAfter validation succeeds, kbrindle2002 must record explicit owner approval (not independent review) with this exact comment:\n\nAPPROVE OWNER ${environment} ${commit} ${hash(manifest)} run:${process.env.GITHUB_RUN_ID} attempt:${process.env.GITHUB_RUN_ATTEMPT}\n\nUpload occurs only after all validation succeeds and separate release authorization. Deployment locks remain in force.\n`);
   }
 } else {
   const expected = process.env.EXPECTED_MANIFEST_SHA256;

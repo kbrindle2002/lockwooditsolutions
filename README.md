@@ -53,7 +53,13 @@ The contact function uses the SendGrid v3 REST API through Node's built-in `fetc
 
 ## Deployment
 
-The workflow validates pull requests and creates Azure Static Web Apps preview environments. Merges to `main` deploy production after validation succeeds.
+The workflow validates pull requests and pushes to `main`. Production deployment, preview deployment, and preview cleanup remain disabled by literal `false &&` conditions. Successful validation, a repository variable, or an environment approval cannot remove these locks. Enabling deployment requires a separately reviewed and authorized workflow change.
+
+The authorized approval policy is solo-owner approval by `kbrindle2002` (GitHub user ID `6154415`), explicitly recorded as owner approval rather than independent review. The required `lits-production`, `lits-preview`, and `lits-preview-cleanup` environments must allow self-review by that owner, prohibit administrator bypass, and restrict deployment branches. The gate rejects approval by any other account and requires an exact `APPROVE OWNER` comment bound to environment, commit, manifest digest, run, and attempt. Any rejection for the same environment vetoes that run. Cleanup uses the literal `cleanup` in place of an artifact digest.
+
+Before any deployment, separately configure the environment-scoped `LITS_SWA_DEPLOYMENT_TOKEN`, confirm an exact commit-bound validated artifact and a practical rollback path, and obtain release authorization. The local preview and mocked contact tests do not establish production email delivery. Local gate tests use synthetic fixtures only: `node --test scripts/deployment-policy.test.mjs`.
+
+API tests require Docker and the approved, already cached official Node image pinned by digest in `LITS_TEST_IMAGE`. The runner uses `--pull=never`, a network-disabled container, isolated test data, and mocked delivery. The workflow acquires the image separately before offline tests.
 
 Required GitHub Actions repository secret:
 

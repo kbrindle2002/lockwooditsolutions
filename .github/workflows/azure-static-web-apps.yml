@@ -58,6 +58,16 @@ jobs:
         run: |
           [[ "$LITS_TEST_IMAGE" =~ ^node@sha256:[a-f0-9]{64}$ ]] || { echo 'Pinned test image is required'; exit 1; }
           docker pull "$LITS_TEST_IMAGE"
+      - name: Test owner approval policy with networking disabled
+        env:
+          LITS_TEST_IMAGE: ${{ vars.LITS_TEST_IMAGE }}
+        run: >-
+          docker run --rm --pull=never --network=none --read-only
+          --cap-drop=ALL --security-opt=no-new-privileges
+          --pids-limit=128 --memory=256m --cpus=1 --user=65534:65534
+          --mount "type=bind,source=$PWD/scripts,target=/tests,readonly"
+          --workdir=/tests --entrypoint=node "$LITS_TEST_IMAGE"
+          --test deployment-policy.test.mjs
       - name: Test packaged API with networking disabled
         env:
           LITS_TEST_IMAGE: ${{ vars.LITS_TEST_IMAGE }}
