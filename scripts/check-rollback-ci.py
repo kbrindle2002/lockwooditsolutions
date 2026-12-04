@@ -26,15 +26,15 @@ def validate(recovery, release, ci):
     assert steps[0]['with'] == {'persist-credentials': 'false', 'ref': '${{ github.sha }}'}
     runs = [s['run'] for s in steps if 'run' in s]
     assert runs == [
-        'gh release download lits-rollback-2ef117a --repo kbrindle2002/lockwooditsolutions --pattern rollback-package.zip --dir rollback-input',
-        'python scripts/prepare-rollback.py rollback-input/rollback-package.zip release',
+        'gh release download lits-production-bbf72c1 --repo kbrindle2002/lockwooditsolutions --pattern validated-site-47319023576-1.zip --dir rollback-input',
+        'python scripts/prepare-production-recovery.py rollback-input/validated-site-47319023576-1.zip release',
         'node scripts/release-artifact.mjs verify',
-        'env GITHUB_SHA=2ef117a2b689c5e27d500956b8d8ff4ffe671ebe node scripts/check-deployment-gate.mjs',
+        'env GITHUB_SHA=bbf72c1930dff37a0b092710f1303152948f1940 node scripts/check-deployment-gate.mjs',
     ]
     verifier = next(s for s in steps if s.get('run') == runs[2])
     assert verifier['env'] == {
-        'EXPECTED_COMMIT': '2ef117a2b689c5e27d500956b8d8ff4ffe671ebe',
-        'EXPECTED_MANIFEST_SHA256': '0391e55050a195023785b7d6d076353409cfa1912b95cfaecae78e115154152d'}
+        'EXPECTED_COMMIT': 'bbf72c1930dff37a0b092710f1303152948f1940',
+        'EXPECTED_MANIFEST_SHA256': '5e53488d3d34094fd5978adec2596354741c1aec9277ef4c25e0d5a741b48fde'}
     gate = next(s for s in steps if s.get('run') == runs[3])
     assert gate['env']['LITS_ENVIRONMENT'] == 'lits-production'
     assert gate['env']['LITS_MANIFEST_SHA256'] == verifier['env']['EXPECTED_MANIFEST_SHA256']

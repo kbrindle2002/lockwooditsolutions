@@ -1,9 +1,8 @@
-name: Locked exact-artifact rollback
-# Local preparation only. No artifact is uploaded by this workflow.
-# A future authorized publication must supply a release asset containing the original
-# rollback-package.zip (outer SHA-256 is pinned in prepare-rollback.py).
+name: Locked exact-production recovery
+# Exact retained production ZIP; restore job remains unconditionally locked.
+# Outer ZIP and manifest digests are pinned in prepare-production-recovery.py.
 # Required production approval comment, substituting the actual run and attempt:
-# APPROVE OWNER lits-production 2ef117a2b689c5e27d500956b8d8ff4ffe671ebe 0391e55050a195023785b7d6d076353409cfa1912b95cfaecae78e115154152d run:<id> attempt:<attempt>
+# APPROVE OWNER lits-production bbf72c1930dff37a0b092710f1303152948f1940 5e53488d3d34094fd5978adec2596354741c1aec9277ef4c25e0d5a741b48fde run:<id> attempt:<attempt>
 
 on:
   workflow_dispatch:
@@ -39,22 +38,22 @@ jobs:
       - name: Download retained archive without rebuilding
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download lits-rollback-2ef117a --repo kbrindle2002/lockwooditsolutions --pattern rollback-package.zip --dir rollback-input
+        run: gh release download lits-production-bbf72c1 --repo kbrindle2002/lockwooditsolutions --pattern validated-site-47319023576-1.zip --dir rollback-input
       - name: Verify pinned archive and prepare fresh payload
-        run: python scripts/prepare-rollback.py rollback-input/rollback-package.zip release
+        run: python scripts/prepare-production-recovery.py rollback-input/validated-site-47319023576-1.zip release
       - name: Verify baseline payload using existing release verifier
         env:
-          EXPECTED_COMMIT: 2ef117a2b689c5e27d500956b8d8ff4ffe671ebe
-          EXPECTED_MANIFEST_SHA256: 0391e55050a195023785b7d6d076353409cfa1912b95cfaecae78e115154152d
+          EXPECTED_COMMIT: bbf72c1930dff37a0b092710f1303152948f1940
+          EXPECTED_MANIFEST_SHA256: 5e53488d3d34094fd5978adec2596354741c1aec9277ef4c25e0d5a741b48fde
         run: node scripts/release-artifact.mjs verify
       - name: Require exact owner approval for baseline, digest, run and attempt
         env:
           GH_TOKEN: ${{ github.token }}
           LITS_ENVIRONMENT: lits-production
-          LITS_MANIFEST_SHA256: 0391e55050a195023785b7d6d076353409cfa1912b95cfaecae78e115154152d
+          LITS_MANIFEST_SHA256: 5e53488d3d34094fd5978adec2596354741c1aec9277ef4c25e0d5a741b48fde
           # Only this recovery gate uses the explicitly pinned baseline identity.
           # The controller remains checked out at github.sha; the manifest is never relabeled.
-        run: env GITHUB_SHA=2ef117a2b689c5e27d500956b8d8ff4ffe671ebe node scripts/check-deployment-gate.mjs
+        run: env GITHUB_SHA=bbf72c1930dff37a0b092710f1303152948f1940 node scripts/check-deployment-gate.mjs
       - name: Restore verified files without rebuilding
         uses: Azure/static-web-apps-deploy@4d27395796ac319302594769cfe812bd207490b1
         with:

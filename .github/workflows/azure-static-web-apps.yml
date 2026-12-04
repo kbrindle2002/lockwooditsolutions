@@ -37,6 +37,8 @@ jobs:
         run: python scripts/check-deployment-only.py
       - name: Test production release condition offline
         run: python scripts/release-enabling.test.py
+      - name: Test exact-production recovery preparation offline
+        run: python scripts/prepare-production-recovery.test.py
       - name: Test recovery preparation offline
         run: python scripts/prepare-rollback.test.py
       - name: Acquire pinned existing test image
