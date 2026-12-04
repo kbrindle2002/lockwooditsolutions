@@ -11,6 +11,15 @@ function fixture(environment = 'lits-production') {
   return { context, settings, policies: { total_count: branch_policies.length, branch_policies }, reviews: [{ state: 'approved', user: { ...OWNER, type: 'User' }, comment: approvalComment(context), environments: [{ id: 42, name: environment }] }] };
 }
 function check(f) { return validateOwnerApproval(f.context, f.settings, f.policies, f.reviews); }
+test('rollback approval binds the retained baseline rather than the controller commit', () => {
+  const f = fixture();
+  f.context.commit = '2ef117a2b689c5e27d500956b8d8ff4ffe671ebe';
+  f.context.digest = '0391e55050a195023785b7d6d076353409cfa1912b95cfaecae78e115154152d';
+  f.reviews[0].comment = approvalComment(f.context);
+  assert.doesNotThrow(() => check(f));
+  f.context.commit = '8940b7e6b6d44d04be8684def0057af0f722399e';
+  assert.throws(() => check(f));
+});
 for (const environment of Object.keys(BRANCHES)) test(`accepts exact owner approval for ${environment}`, () => assert.match(check(fixture(environment)), /not independent/));
 const rejected = {
   'non-owner approver': f => f.reviews[0].user.login = 'someone-else',

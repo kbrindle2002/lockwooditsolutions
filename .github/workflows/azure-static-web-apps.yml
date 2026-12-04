@@ -15,8 +15,47 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  rollback-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Dependency acquisition is separate from the offline tests below.
+      - name: Acquire pinned YAML parser
+        run: python -m pip install --disable-pip-version-check PyYAML==6.0.3
+      - name: Check workflow protections offline
+        run: python scripts/check-rollback-ci.py
+      - name: Test recovery preparation offline
+        run: python scripts/prepare-rollback.test.py
+      - name: Acquire pinned existing test image
+        env:
+          LITS_TEST_IMAGE: ${{ vars.LITS_TEST_IMAGE }}
+        shell: bash
+        run: |
+          [[ "$LITS_TEST_IMAGE" =~ ^node@sha256:[a-f0-9]{64}$ ]] || exit 1
+          docker pull "$LITS_TEST_IMAGE"
+      - name: Test owner approval with networking disabled
+        env:
+          LITS_TEST_IMAGE: ${{ vars.LITS_TEST_IMAGE }}
+        run: >-
+          docker run --rm --pull=never --network=none --read-only
+          --cap-drop=ALL --security-opt=no-new-privileges
+          --pids-limit=128 --memory=256m --cpus=1 --user=65534:65534
+          --mount "type=bind,source=$PWD/scripts,target=/tests,readonly"
+          --workdir=/tests --entrypoint=node "$LITS_TEST_IMAGE"
+          --test deployment-policy.test.mjs
+
   validate:
     name: Validate website and API
+    needs: rollback-checks
     if: github.event_name == 'push' || github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 20
