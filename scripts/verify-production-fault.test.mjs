@@ -9,18 +9,44 @@ const hash=b=>createHash('sha256').update(b).digest('hex');
 function fixture(mode='ok') {
  const files={'/':'healthy','/contact/':'contact','/404.html':'missing'};
  const manifest={files:Object.entries(files).map(([p,b])=>({path:p==='/'?'app/index.html':p==='/contact/'?'app/contact/index.html':'app/404.html',sha256:hash(b)}))};
- const config={routes:[],globalHeaders:{}};let calls=0;
+ const config={routes:[],globalHeaders:{}};let calls=0;const observations=[];
  const transport=async(url,opts)=>{
    calls++;assert.ok(!opts.method || opts.method==='OPTIONS');
    assert.equal(new URL(url).origin,'https://lockwooditsolutions.com');
-   const p=new URL(url).pathname;let body=p==='/'?maintenance:files[p]||'missing';
+   const parsed=new URL(url);const p=parsed.pathname;let body=p==='/'?maintenance:files[p]||'missing';
+   if(p==='/')observations.push(parsed.searchParams.get('lits_recovery_observation'));
    let status=p==='/nonexistent-recovery-check'?404:p==='/api/contacts-create'?204:200;
    if(mode==='unchanged-home' && p==='/')body='healthy';
    if(mode==='contact-changed' && p==='/contact/')body='changed';
+   if(mode==='cached-home' && p==='/') {
+     assert.equal(opts.cache,'no-store');
+     assert.equal(opts.headers['Cache-Control'],'no-cache, no-store');
+     assert.equal(opts.headers.Pragma,'no-cache');
+     if(!parsed.searchParams.has('lits_recovery_observation') && opts.cache!=='no-store')body='healthy';
+   }
+   if(mode==='unavailable-home' && p==='/')status=503;
+   if(mode==='stale-canonical' && p==='/' && !parsed.searchParams.has('lits_recovery_observation'))body='healthy';
    return {status,headers:new Headers(),arrayBuffer:async()=>Buffer.from(body)};
  };
- return {manifest,config,transport,calls:()=>calls};
+ return {manifest,config,transport,calls:()=>calls,observations};
 }
 test('fault observation checks homepage and unchanged contact using GET/OPTIONS only',async()=>{const f=fixture();await verifyFault(f.manifest,f.config,identity,f.transport);assert.equal(f.manifest.files[0].sha256,hash('healthy'));});
 for(const mode of ['unchanged-home','contact-changed'])test('reject '+mode,async()=>{const f=fixture(mode);await assert.rejects(verifyFault(f.manifest,f.config,identity,f.transport));});
 test('wrong fault digest rejected before requests',async()=>{const f=fixture();await assert.rejects(verifyFault(f.manifest,f.config,{...identity,faultSha256:'a'.repeat(64)},f.transport));assert.equal(f.calls(),0);});
+
+test('cached baseline simulation requires fresh query and no-cache headers, with no polling',async()=>{
+ const f=fixture('cached-home');await verifyFault(f.manifest,f.config,identity,f.transport);
+ assert.equal(f.calls(),8);assert.equal(f.observations.length,4);
+ assert.equal(f.observations[0],null);assert.ok(f.observations[1]);assert.equal(f.observations[1],f.observations[3]);
+ const other=fixture('cached-home');await verifyFault(other.manifest,other.config,identity,other.transport);
+ assert.notEqual(other.observations[1],f.observations[1]);
+});
+for(const mode of ['unchanged-home','unavailable-home','stale-canonical'])test('diagnose and stop once: '+mode,async()=>{
+ const f=fixture(mode);
+ await assert.rejects(verifyFault(f.manifest,f.config,identity,f.transport),error=>{
+   assert.match(error.message,/expectedSha256/);assert.match(error.message,/actualSha256/);
+   assert.match(error.message,/"path":"\/"/);assert.match(error.message,/"status":/);
+   return true;
+ });
+ assert.equal(f.calls(),1);
+});
