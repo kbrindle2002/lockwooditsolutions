@@ -19,6 +19,7 @@ socket.socket = denied
 socket.create_connection = denied
 spec = importlib.util.spec_from_file_location('preflight', Path(__file__).with_name('release-preflight.py'))
 p = importlib.util.module_from_spec(spec); spec.loader.exec_module(p)
+p.subprocess.Popen = denied
 
 def package(commit, count=172):
     files = {'app/index.html': b'example', 'app/staticwebapp.config.json': b'{}', 'api/contacts-create/index.js': b'mock'}
@@ -37,7 +38,12 @@ class Fixture:
         self.archive, self.manifest = package(self.commit)
         self.rollback, self.rollback_manifest = package(p.BASELINE)
         self.data = {'commits/main': {'sha': self.commit}, 'actions/variables': {'variables': [
-            {'name':'LITS_DEPLOYMENT_ENABLED','value':'false'},{'name':'LITS_PREVIEW_REHEARSAL_ENABLED','value':'false'}]}}
+            {'name':'LITS_DEPLOYMENT_ENABLED','value':'false'},{'name':'LITS_PREVIEW_REHEARSAL_ENABLED','value':'false'},
+            {'name':'LITS_PRODUCTION_RECOVERY_REHEARSAL_ENABLED','value':'false'}]}}
+        for name,job,condition in [('production-outage-rehearsal.yml','rehearsal',p.PRODUCTION_REHEARSAL_CONDITION),
+                ('production-recovery-rehearsal.yml','restore','false && '+p.PRODUCTION_REHEARSAL_CONDITION)]:
+            self.data['contents/.github/workflows/'+name]={'content':base64.b64encode(
+                f'jobs:\n  {job}:\n    if: {condition}\n'.encode()).decode()}
         for name,job in [('azure-static-web-apps.yml','close_preview'),('rollback.yml','rollback')]:
             condition="false && vars.LITS_DEPLOYMENT_ENABLED == 'true'"
             if job=='rollback': condition+=" && github.ref == 'refs/heads/main'"
@@ -74,6 +80,15 @@ class Fixture:
             'comment':f'APPROVE PREVIEW RECOVERY lits-production {p.PREVIEW_NAME} {p.BASELINE} {self.rollback_manifest} run:{p.REHEARSAL_RUN} attempt:1',
             'user':{'id':6154415,'login':'kbrindle2002'},'environments':[{'id':29526322689,'name':'lits-production'}]}]
         self.azure_environments=[{'name':'default','status':'Ready','hostname':p.PRODUCTION_HOST,'lastUpdatedOn':p.PRODUCTION_UPDATED}]
+        self.data[f'actions/runs/{p.PRODUCTION_REHEARSAL_RUN}']={'id':p.PRODUCTION_REHEARSAL_RUN,
+            'head_sha':p.PRODUCTION_REHEARSAL_CONTROLLER,'path':'.github/workflows/production-outage-rehearsal.yml',
+            'event':'workflow_dispatch','head_branch':'main','run_attempt':1,'status':'completed','conclusion':'success'}
+        self.data[f'actions/runs/{p.PRODUCTION_REHEARSAL_RUN}/jobs']={'total_count':1,'jobs':[
+            {'name':'rehearsal','conclusion':'success','steps':[
+                {'name':name,'status':'completed','conclusion':'success'} for name in p.PRODUCTION_REHEARSAL_STEPS]}]}
+        self.data[f'actions/runs/{p.PRODUCTION_REHEARSAL_RUN}/approvals']=[{'state':'approved',
+            'comment':f'APPROVE OWNER lits-production {p.BASELINE} {self.rollback_manifest} run:{p.PRODUCTION_REHEARSAL_RUN} attempt:1',
+            'user':{'id':6154415,'login':'kbrindle2002'},'environments':[{'id':29526322689,'name':'lits-production'}]}]
     def environments(self): return copy.deepcopy(self.azure_environments)
     def read(self, endpoint): return copy.deepcopy(self.data[endpoint])
     def recovery(self): return self.rollback
@@ -138,6 +153,44 @@ class Tests(unittest.TestCase):
         self.assertEqual(r['preview_recovery']['cleanup'],'preview absent')
         self.assertIn('not production-outage recovery',r['preview_recovery']['scope'])
         self.assertFalse(any('has not been retested' in gap or 'Azure recovery has not been executed' in gap for gap in r['remaining']))
+        self.assertEqual(r['production_recovery']['run'],47394048616)
+        self.assertEqual(r['production_recovery']['restored_last_updated'],'2026-12-04T18:07:52.681932+00:00')
+        self.assertIn('not a broader Azure outage',r['production_recovery']['scope'])
+        self.assertIn('all three flags disabled',r['status'])
+    def test_production_rehearsal_failures_are_rejected(self):
+        run=f'actions/runs/{p.PRODUCTION_REHEARSAL_RUN}'
+        for key,value in [('id',47392451328),('head_sha','b'*40),('path','.github/workflows/preview-recovery.yml'),
+                ('event','push'),('head_branch','other'),('run_attempt',2),('status','in_progress'),('conclusion','failure')]:
+            with self.subTest(field=key),self.assertRaises(ValueError):
+                self.run_fixture(lambda f:f.data[run].update({key:value}))
+        for value in ['true','',None]:
+            with self.subTest(flag=value),self.assertRaises(ValueError):
+                self.run_fixture(lambda f:f.data['actions/variables']['variables'][2].update(value=value))
+        with self.assertRaises(ValueError):
+            self.run_fixture(lambda f:f.data['actions/variables']['variables'].pop())
+        for i in range(len(p.PRODUCTION_REHEARSAL_STEPS)):
+            for outcome in ['failure','skipped']:
+                with self.subTest(step=i,outcome=outcome),self.assertRaises(ValueError):
+                    self.run_fixture(lambda f:f.data[run+'/jobs']['jobs'][0]['steps'][i].update(conclusion=outcome))
+        # A masked observation error must still be rejected through the final report.
+        with self.assertRaises(ValueError):
+            self.run_fixture(lambda f:f.data[run+'/jobs']['jobs'][0]['steps'][-1].update(conclusion='failure'))
+        with self.assertRaises(ValueError):
+            self.run_fixture(lambda f:f.data[run+'/jobs']['jobs'][0]['steps'].pop())
+        with self.assertRaises(ValueError):
+            self.run_fixture(lambda f:f.data[run+'/jobs']['jobs'].append(copy.deepcopy(f.data[run+'/jobs']['jobs'][0])))
+        for mutate in [lambda f:f.data[run+'/approvals'].clear(),
+                lambda f:f.data[run+'/approvals'][0].update(comment='wrong'),
+                lambda f:f.data[run+'/approvals'][0]['user'].update(id=1),
+                lambda f:f.data[run+'/approvals'][0]['environments'][0].update(id=1),
+                lambda f:f.data[run+'/approvals'][0].update(state='rejected'),
+                lambda f:f.azure_environments[0].update(lastUpdatedOn='2026-12-04T13:16:35.412272+00:00')]:
+            with self.assertRaises(ValueError):self.run_fixture(mutate)
+    def test_changed_rehearsal_gates_rejected(self):
+        for name,job in [('production-outage-rehearsal.yml','rehearsal'),('production-recovery-rehearsal.yml','restore')]:
+            with self.subTest(name=name),self.assertRaises(ValueError):
+                self.run_fixture(lambda f:f.data['contents/.github/workflows/'+name].update(
+                    content=base64.b64encode(f'jobs:\n  {job}:\n    if: true\n'.encode()).decode()))
     def test_azure_transport_is_only_fixed_environment_list(self):
         import types
         calls=[]
@@ -159,6 +212,19 @@ class Tests(unittest.TestCase):
         with patch.object(p.subprocess,'run',transport):
             self.assertEqual(p.ReadOnlyGitHub().read('commits/main')['sha'],'fixture')
         self.assertEqual(calls,[['gh','api','--method','GET','repos/'+p.REPO+'/commits/main']])
+    def test_new_evidence_endpoints_use_only_get(self):
+        import types
+        calls=[]
+        endpoints=[f'actions/runs/{p.PRODUCTION_REHEARSAL_RUN}',
+                   f'actions/runs/{p.PRODUCTION_REHEARSAL_RUN}/approvals',
+                   f'actions/runs/{p.PRODUCTION_REHEARSAL_RUN}/jobs',
+                   'contents/.github/workflows/production-outage-rehearsal.yml',
+                   'contents/.github/workflows/production-recovery-rehearsal.yml']
+        def transport(args,**kwargs):
+            calls.append(args);return types.SimpleNamespace(returncode=0,stdout=b'{}')
+        with patch.object(p.subprocess,'run',transport):
+            for endpoint in endpoints:p.ReadOnlyGitHub().read(endpoint)
+        self.assertEqual(calls,[['gh','api','--method','GET','repos/'+p.REPO+'/'+e] for e in endpoints])
     def test_client_rejects_write_endpoints_without_process(self):
         with patch.object(p.subprocess,'run',denied), self.assertRaises(ValueError):
             p.ReadOnlyGitHub().read('actions/secrets')

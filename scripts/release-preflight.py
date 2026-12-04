@@ -19,7 +19,19 @@ REHEARSAL_RUN = 47357320397
 REHEARSAL_CONTROLLER = 'cfaef9cbbcd246bd4818ea2cd8214b30b4703a61'
 PREVIEW_NAME = 'recoverybbf72c1'
 PRODUCTION_HOST = 'wonderful-pebble-079a29c10.2.azurestaticapps.net'
-PRODUCTION_UPDATED = '2026-12-04T13:16:35.412272+00:00'
+PRODUCTION_UPDATED = '2026-12-04T18:07:52.681932+00:00'
+PRODUCTION_REHEARSAL_RUN = 47394048616
+PRODUCTION_REHEARSAL_CONTROLLER = '3f0f65fe06c4338730b0e652d7f3e40955bd821d'
+PRODUCTION_REHEARSAL_CONDITION = "vars.LITS_PRODUCTION_RECOVERY_REHEARSAL_ENABLED == 'true' && vars.LITS_DEPLOYMENT_ENABLED == 'false' && vars.LITS_PREVIEW_REHEARSAL_ENABLED == 'false' && github.ref == 'refs/heads/main'"
+PRODUCTION_REHEARSAL_STEPS = [
+    'Require exact owner approval for baseline, digest, run and attempt',
+    'Reject reruns before any upload', 'Check healthy production before fault',
+    'Start downtime measurement before attempting fault', 'Upload homepage-only fault once',
+    'Allow observed homepage cache lifetime to elapse after fault',
+    'Observe the controlled fault without submitting mail',
+    'Restore retained healthy payload once even after fault failure',
+    'Allow observed homepage cache lifetime to elapse after restore',
+    'Verify healthy production after restore', 'Report downtime and fail closed without retry']
 EMAIL_CONFIRMATION = {
     'status': 'confirmed by owner-provided inbox screenshot',
     'request_id': '57374797-fb9f-4cbf-97d8-e6512a638eb5',
@@ -51,6 +63,9 @@ class ReadOnlyGitHub:
                    f'releases/tags/{RELEASE_TAG}', f'actions/runs/{DEPLOYMENT_RUN}',
                    f'actions/runs/{DEPLOYMENT_RUN}/approvals', f'actions/runs/{VALIDATION_RUN}',
                    f'actions/runs/{REHEARSAL_RUN}', f'actions/runs/{REHEARSAL_RUN}/approvals',
+                   f'actions/runs/{PRODUCTION_REHEARSAL_RUN}', f'actions/runs/{PRODUCTION_REHEARSAL_RUN}/approvals',
+                   'contents/.github/workflows/production-outage-rehearsal.yml',
+                   'contents/.github/workflows/production-recovery-rehearsal.yml',
                    'contents/.github/workflows/azure-static-web-apps.yml',
                    'contents/.github/workflows/rollback.yml']
         allowed += [f'environments/{e}{suffix}' for e in BRANCHES
@@ -120,12 +135,19 @@ def check(github, local_zip, now=None, azure=None):
     variables = {v['name']: v['value'] for v in github.read('actions/variables')['variables']}
     require(variables.get('LITS_DEPLOYMENT_ENABLED') == 'false', 'Deployment variable must remain false')
     require(variables.get('LITS_PREVIEW_REHEARSAL_ENABLED') == 'false', 'Rehearsal flag must remain false')
+    require(variables.get('LITS_PRODUCTION_RECOVERY_REHEARSAL_ENABLED') == 'false', 'Production rehearsal flag must remain false')
     require(not any(k in variables for k in ['LITS_ROLLBACK_UPLOAD_TREE','LITS_RELEASE_UPLOAD_TREE']), 'Temporary upload exception still present')
     release_workflow = base64.b64decode(github.read('contents/.github/workflows/azure-static-web-apps.yml')['content']).decode()
     recovery_workflow = base64.b64decode(github.read('contents/.github/workflows/rollback.yml')['content']).decode()
     require(job_condition(release_workflow, 'close_preview').startswith("false && vars.LITS_DEPLOYMENT_ENABLED == 'true'"), 'Cleanup lock missing')
     require(job_condition(recovery_workflow, 'rollback') == "false && vars.LITS_DEPLOYMENT_ENABLED == 'true' && github.ref == 'refs/heads/main'", 'Recovery lock missing')
     require('lits-production-bbf72c1' in recovery_workflow and 'prepare-production-recovery.py' in recovery_workflow, 'Exact-production recovery binding missing')
+    outage_workflow = base64.b64decode(github.read('contents/.github/workflows/production-outage-rehearsal.yml')['content']).decode()
+    require(job_condition(outage_workflow, 'rehearsal') == PRODUCTION_REHEARSAL_CONDITION,
+            'Production rehearsal enabling condition changed')
+    restore_workflow = base64.b64decode(github.read('contents/.github/workflows/production-recovery-rehearsal.yml')['content']).decode()
+    require(job_condition(restore_workflow, 'restore') == 'false && ' + PRODUCTION_REHEARSAL_CONDITION,
+            'Separate production restore lock changed')
     for e, branches in BRANCHES.items():
         d = github.read(f'environments/{e}')
         if e == 'lits-production':
@@ -196,6 +218,30 @@ def check(github, local_zip, now=None, azure=None):
             and any(r.get('state') == 'approved' and r.get('comment','').strip() == preview_comment
                     and r.get('user',{}).get('id') == 6154415 and r.get('user',{}).get('login') == 'kbrindle2002'
                     and production_environment(r) for r in reviews), 'Preview owner approval mismatch')
+    drill = github.read(f'actions/runs/{PRODUCTION_REHEARSAL_RUN}')
+    require(drill['id'] == PRODUCTION_REHEARSAL_RUN and drill['head_sha'] == PRODUCTION_REHEARSAL_CONTROLLER
+            and drill['path'] == '.github/workflows/production-outage-rehearsal.yml'
+            and drill['event'] == 'workflow_dispatch' and drill['head_branch'] == 'main'
+            and drill['run_attempt'] == 1 and drill['status'] == 'completed'
+            and drill['conclusion'] == 'success', 'Production rehearsal run mismatch')
+    drill_jobs = github.read(f'actions/runs/{PRODUCTION_REHEARSAL_RUN}/jobs')
+    require(drill_jobs['total_count'] == len(drill_jobs['jobs']) == 1, 'Production rehearsal job inventory mismatch')
+    job = drill_jobs['jobs'][0]
+    require(job['name'] == 'rehearsal' and job['conclusion'] == 'success', 'Production rehearsal job failed')
+    steps = job.get('steps', [])
+    required = [s for s in steps if s.get('name') in PRODUCTION_REHEARSAL_STEPS]
+    require([s['name'] for s in required] == PRODUCTION_REHEARSAL_STEPS
+            and all(s.get('status') == 'completed' and s.get('conclusion') == 'success' for s in required),
+            'Production fault observation, restore or final outcome report incomplete')
+    # The final fail-closed report checks original step outcomes, including errors
+    # masked by continue-on-error; a green upload/observation step alone is insufficient.
+    drill_reviews = github.read(f'actions/runs/{PRODUCTION_REHEARSAL_RUN}/approvals')
+    drill_comment = f'APPROVE OWNER lits-production {BASELINE} {MANIFEST_HASH} run:{PRODUCTION_REHEARSAL_RUN} attempt:1'
+    require(isinstance(drill_reviews,list)
+            and not any(r.get('state') == 'rejected' and production_environment(r) for r in drill_reviews)
+            and any(r.get('state') == 'approved' and r.get('comment','').strip() == drill_comment
+                    and r.get('user',{}).get('id') == 6154415 and r.get('user',{}).get('login') == 'kbrindle2002'
+                    and production_environment(r) for r in drill_reviews), 'Production rehearsal owner approval mismatch')
     require(azure is not None, 'Read-only Azure environment evidence required')
     environments = azure.environments()
     require(isinstance(environments,list) and not any(e.get('name') == PREVIEW_NAME for e in environments),
@@ -213,11 +259,15 @@ def check(github, local_zip, now=None, azure=None):
             'deployment_run': DEPLOYMENT_RUN, 'manifest': manifest, 'payload_files': count,
             'recovery_source': RELEASE_TAG + '/' + ASSET_NAME,
             'next_artifact_upload_after': clear.isoformat(),
-            'status': 'PASS — production, retained recovery, preview rehearsal and cleanup verified; both flags disabled',
+            'status': 'PASS — restored production, retained recovery, preview and homepage-outage rehearsals verified; all three flags disabled',
             'email_delivery': dict(EMAIL_CONFIRMATION),
             'preview_recovery': {'run': REHEARSAL_RUN, 'target': PREVIEW_NAME, 'result': 'success', 'cleanup': 'preview absent',
                                  'scope': 'Azure preview restoration; not production-outage recovery'},
-            'remaining': ['Recovery from an actual production outage remains outside the proven preview-rehearsal scope.',
+            'production_recovery': {'run': PRODUCTION_REHEARSAL_RUN, 'controller': PRODUCTION_REHEARSAL_CONTROLLER,
+                                    'result': 'success', 'restored_last_updated': PRODUCTION_UPDATED,
+                                    'scope': 'One homepage-only HTTP 200 fault upload, observed fault, and one exact-ZIP restore; not a broader Azure outage.',
+                                    'timing': 'Successful final report enforces the 300-second target; this checker does not remeasure outage duration.'},
+            'remaining': ['Broader Azure/service outage recovery and runner-loss recovery remain outside the demonstrated homepage-only rehearsal scope.',
                           'Azure metadata is checked; current public page bytes and inbox delivery are not re-tested by this command.']}
 
 if __name__ == '__main__':
