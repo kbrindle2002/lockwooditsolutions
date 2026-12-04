@@ -7,7 +7,7 @@ function fixture() {
     identity:{tree:'a'.repeat(40),head:'b'.repeat(40),parents:[RELEASE_PARENT],parentTree:RELEASE_PARENT_TREE}};
 }
 const prior=()=>PRIOR_RUNS.map(r=>({...r,head_branch:'main',run_attempt:1,status:'completed'}));
-test('exact publication and eight exact prior runs accepted',()=>{
+test('exact publication and thirteen exact prior runs accepted',()=>{
   const f=fixture();assert.equal(releasePublicationException(f.env,f.identity),true);
   const seen=new Set();for(const r of prior()) waiveReleaseRun(r,seen);completeReleaseHistory(seen);
 });
