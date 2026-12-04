@@ -1,3 +1,4 @@
+import { rollbackPublicationException, isWaivedRollbackRun } from './rollback-upload-exception.mjs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -51,6 +52,18 @@ async function frequencyCheck() {
       throw Error('Exception publication identity mismatch');
     }
   }
+  let rollback = false;
+  if (env.LITS_ROLLBACK_UPLOAD_TREE) {
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], {encoding:'utf8'}).trim();
+    const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {encoding:'utf8'}).trim();
+    const parents = execFileSync('git', ['cat-file', '-p', 'HEAD'], {encoding:'utf8'})
+      .split('\n\n', 1)[0].split('\n').filter(line => line.startsWith('parent ')).map(line => line.slice(7));
+    if (tree === env.LITS_ROLLBACK_UPLOAD_TREE) {
+    // The two-commit checkout supplies the pinned parent object.
+    const parentTree = execFileSync('git', ['rev-parse', 'd999a6e1c4f3de9e17de8a7994b1ff9431d8cbb0^{tree}'], {encoding:'utf8'}).trim();
+    rollback = rollbackPublicationException(env, {head, tree, parents, parentTree});
+    }
+  }
   const now = Date.now();
   const cutoff = now - DAY;
   // Count all repository runs, including failed/deleted-artifact runs: conservative,
@@ -74,10 +87,12 @@ async function frequencyCheck() {
         run.head_branch === 'main' && run.event === 'push' && run.run_attempt === 1 &&
         run.status === 'completed' && run.conclusion === 'success') {
       if (++waived !== 1) throw Error('Duplicate waived run');
+    } else if (rollback && isWaivedRollbackRun(run)) {
+      if (++waived !== 1) throw Error('Duplicate waived rollback run');
     } else throw Error('Another repository run exists within 24 hours');
   }
   if (own !== 1) throw Error('Current run not confirmed');
-  if (exception && waived !== 1) throw Error('Exact waived run not confirmed');
+  if ((exception || rollback) && waived !== 1) throw Error('Exact waived run not confirmed');
   console.log('Conservative daily upload reservation passed');
 }
 if (process.argv[2] === 'size') await sizeCheck();
