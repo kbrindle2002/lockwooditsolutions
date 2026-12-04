@@ -15,7 +15,17 @@ const check=f=>validatePreviewApproval(f.context,f.settings,f.policies,f.reviews
 test('exact owner, preview, retained identity and run accepted',()=>assert.match(check(fixture()),/verified/));
 for(const [name,change] of Object.entries({target:f=>f.context.target='default',commit:f=>f.context.commit='a'.repeat(40),digest:f=>f.context.digest='a'.repeat(64),run:f=>f.context.run='1000',attempt:f=>f.context.attempt='2',owner:f=>f.reviews[0].user.id=1,bypass:f=>f.settings.can_admins_bypass=true,approval:f=>f.reviews[0].comment='APPROVE OWNER lits-production',rejection:f=>f.reviews.push({state:'rejected',environments:[{id:f.settings.id,name:f.settings.name}]}),branch:f=>f.policies.branch_policies[0].name='*'}))
  test(`rejects wrong ${name}`,()=>{const f=fixture();change(f);assert.throws(()=>check(f));});
-const url='https://wonderful-pebble-079a29c10-recovery-bbf72c1.eastus2.2.azurestaticapps.net/';
+const url='https://wonderful-pebble-079a29c10-recoverybbf72c1.eastus2.2.azurestaticapps.net/';
+test('preview name meets Azure alphanumeric length rule',()=>{
+  assert.match(PREVIEW.name,/^[a-zA-Z0-9]{1,16}$/);
+  assert.equal(PREVIEW.name,'recoverybbf72c1');
+});
+test('retired hyphenated target cannot authorize or direct recovery',()=>{
+  const f=fixture();f.reviews[0].comment=f.reviews[0].comment.replace('recoverybbf72c1','recovery-bbf72c1');
+  assert.throws(()=>check(f));
+  assert.throws(()=>validatePreviewUrl(url.replace('recoverybbf72c1','recovery-bbf72c1')));
+  assert.throws(()=>previewCleanupCommand('recovery-bbf72c1'));
+});
 test('accepts only fixed preview hostname',()=>assert.equal(validatePreviewUrl(url),url.slice(0,-1)));
 test('cleanup preparation is fixed to one named preview and explicit Azure target',()=>{
   const args=previewCleanupCommand(PREVIEW.name);
@@ -24,7 +34,7 @@ test('cleanup preparation is fixed to one named preview and explicit Azure targe
   assert.equal(args[args.indexOf('--subscription')+1],'11c0df7d-0040-485d-ad7f-1a48a8e0061f');
   for(const name of ['default','production','','other'])assert.throws(()=>previewCleanupCommand(name));
 });
-for(const bad of ['https://lockwooditsolutions.com/','https://wonderful-pebble-079a29c10.2.azurestaticapps.net/',url.replace('recovery-bbf72c1','other'),url.replace('https:','http:'),url.replace('.net/','.net.evil.test/'),url+'path'])
+for(const bad of ['https://lockwooditsolutions.com/','https://wonderful-pebble-079a29c10.2.azurestaticapps.net/',url.replace('recoverybbf72c1','other'),url.replace('https:','http:'),url.replace('.net/','.net.evil.test/'),url+'path'])
  test(`rejects unsafe destination ${bad}`,()=>assert.throws(()=>validatePreviewUrl(bad)));
 function httpFixture(mode='ok'){
  const data={'/':'home','/contact/':'contact','/404.html':'missing','/asset.js':'asset'};
@@ -37,7 +47,7 @@ function httpFixture(mode='ok'){
   if(u.pathname==='/old'){status=301;headers.location='/contact/';}
   if(u.pathname==='/nonexistent-recovery-check'){status=404;body='missing';}
   if(u.pathname==='/api/contacts-create'){status=204;body='';}
-  if(mode==='preview-tamper' && u.hostname.includes('-recovery-') && u.pathname==='/')body='bad';
+  if(mode==='preview-tamper' && u.hostname===new URL(url).hostname && u.pathname==='/')body='bad';
   if(mode==='production-tamper' && u.hostname==='lockwooditsolutions.com')body='bad';
   if(mode==='api' && options.method==='OPTIONS')status=500;
   return {status,headers:new Headers(headers),arrayBuffer:async()=>Buffer.from(body||'')};

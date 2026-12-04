@@ -36,7 +36,7 @@ def validate(w):
     upload=steps[-2]
     assert upload['uses']=='Azure/static-web-apps-deploy@4d27395796ac319302594769cfe812bd207490b1'
     assert upload['with']=={'azure_static_web_apps_api_token':'${{ secrets.LITS_SWA_DEPLOYMENT_TOKEN }}','action':'upload',
-        'deployment_environment':'recovery-bbf72c1','app_location':'release/app','api_location':'release/api','output_location':'',
+        'deployment_environment':'recoverybbf72c1','app_location':'release/app','api_location':'release/api','output_location':'',
         'skip_app_build':'true','skip_api_build':'true'}
     assert steps.index(gate)<steps.index(upload)
     assert steps[-1]['run']=='node scripts/verify-preview-recovery.mjs'

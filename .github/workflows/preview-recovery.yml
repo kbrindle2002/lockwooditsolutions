@@ -84,7 +84,7 @@ jobs:
         with:
           azure_static_web_apps_api_token: ${{ secrets.LITS_SWA_DEPLOYMENT_TOKEN }}
           action: upload
-          deployment_environment: recovery-bbf72c1
+          deployment_environment: recoverybbf72c1
           app_location: release/app
           api_location: release/api
           output_location: ''

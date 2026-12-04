@@ -1,6 +1,6 @@
 import {approvalComment, validateOwnerApproval} from './deployment-policy.mjs';
 import {pathToFileURL} from 'node:url';
-export const PREVIEW = Object.freeze({name:'recovery-bbf72c1',
+export const PREVIEW = Object.freeze({name:'recoverybbf72c1',
   commit:'bbf72c1930dff37a0b092710f1303152948f1940',
   digest:'5e53488d3d34094fd5978adec2596354741c1aec9277ef4c25e0d5a741b48fde'});
 export function previewApproval(context) {
@@ -19,7 +19,7 @@ export function validatePreviewApproval(context,settings,policies,reviews) {
 export function validatePreviewUrl(value) {
   const url=new URL(value);
   if(url.protocol!=='https:' || url.username || url.password || url.port || url.search || url.hash ||
-      url.pathname!=='/' || !url.hostname.startsWith('wonderful-pebble-079a29c10-recovery-bbf72c1.') ||
+      url.pathname!=='/' || !url.hostname.startsWith('wonderful-pebble-079a29c10-recoverybbf72c1.') ||
       !url.hostname.endsWith('.azurestaticapps.net')) throw Error('Unexpected preview URL; stop');
   return url.origin;
 }
