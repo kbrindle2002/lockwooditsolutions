@@ -53,7 +53,7 @@ jobs:
           --pids-limit=128 --memory=256m --cpus=1 --user=65534:65534
           --mount "type=bind,source=$PWD/scripts,target=/tests,readonly"
           --workdir=/tests --entrypoint=node "$LITS_TEST_IMAGE"
-          --test deployment-policy.test.mjs rollback-upload-exception.test.mjs
+          --test deployment-policy.test.mjs rollback-upload-exception.test.mjs release-upload-exception.test.mjs
 
   validate:
     name: Validate website and API
@@ -109,7 +109,7 @@ jobs:
           --pids-limit=128 --memory=256m --cpus=1 --user=65534:65534
           --mount "type=bind,source=$PWD/scripts,target=/tests,readonly"
           --workdir=/tests --entrypoint=node "$LITS_TEST_IMAGE"
-          --test deployment-policy.test.mjs rollback-upload-exception.test.mjs
+          --test deployment-policy.test.mjs rollback-upload-exception.test.mjs release-upload-exception.test.mjs
       - name: Test packaged API with networking disabled
         env:
           LITS_TEST_IMAGE: ${{ vars.LITS_TEST_IMAGE }}
@@ -126,6 +126,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           LITS_UPLOAD_EXCEPTION_TREE: ${{ vars.LITS_UPLOAD_EXCEPTION_TREE }}
           LITS_ROLLBACK_UPLOAD_TREE: ${{ vars.LITS_ROLLBACK_UPLOAD_TREE }}
+          LITS_RELEASE_UPLOAD_TREE: ${{ vars.LITS_RELEASE_UPLOAD_TREE }}
         run: node scripts/check-artifact-limits.mjs frequency
       - name: Store validated package
         id: upload

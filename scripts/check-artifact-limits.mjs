@@ -1,3 +1,4 @@
+import { RELEASE_PARENT, releasePublicationException, waiveReleaseRun, completeReleaseHistory } from './release-upload-exception.mjs';
 import { rollbackPublicationException, isWaivedRollbackRun } from './rollback-upload-exception.mjs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -64,6 +65,18 @@ async function frequencyCheck() {
     rollback = rollbackPublicationException(env, {head, tree, parents, parentTree});
     }
   }
+  let releaseException = false;
+  const releaseWaived = new Set();
+  if (env.LITS_RELEASE_UPLOAD_TREE) {
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], {encoding:'utf8'}).trim();
+    const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {encoding:'utf8'}).trim();
+    if (tree === env.LITS_RELEASE_UPLOAD_TREE) {
+      const parents = execFileSync('git', ['cat-file', '-p', 'HEAD'], {encoding:'utf8'})
+        .split('\n\n', 1)[0].split('\n').filter(line => line.startsWith('parent ')).map(line => line.slice(7));
+      const parentTree = execFileSync('git', ['rev-parse', RELEASE_PARENT + '^{tree}'], {encoding:'utf8'}).trim();
+      releaseException = releasePublicationException(env, {head, tree, parents, parentTree});
+    }
+  }
   const now = Date.now();
   const cutoff = now - DAY;
   // Count all repository runs, including failed/deleted-artifact runs: conservative,
@@ -89,10 +102,13 @@ async function frequencyCheck() {
       if (++waived !== 1) throw Error('Duplicate waived run');
     } else if (rollback && isWaivedRollbackRun(run)) {
       if (++waived !== 1) throw Error('Duplicate waived rollback run');
+    } else if (releaseException) {
+      waiveReleaseRun(run, releaseWaived);
     } else throw Error('Another repository run exists within 24 hours');
   }
   if (own !== 1) throw Error('Current run not confirmed');
   if ((exception || rollback) && waived !== 1) throw Error('Exact waived run not confirmed');
+  if (releaseException) completeReleaseHistory(releaseWaived);
   console.log('Conservative daily upload reservation passed');
 }
 if (process.argv[2] === 'size') await sizeCheck();
