@@ -6,8 +6,8 @@ import yaml
 def denied(*args,**kwargs): raise AssertionError('Network prohibited')
 socket.socket=denied
 socket.create_connection=denied
-COMMIT='3da400e54ad3304f0cbb8ad467d5e3d7d75d69d3'
-MANIFEST='913410b85a726b0b109510cca1bdf340cef9160e398691df93399c459a4f0602'
+COMMIT='bbf72c1930dff37a0b092710f1303152948f1940'
+MANIFEST='5e53488d3d34094fd5978adec2596354741c1aec9277ef4c25e0d5a741b48fde'
 def validate(w):
     assert set(w['on'])=={'workflow_dispatch'}
     assert w['permissions']=={'contents':'read'}
@@ -15,7 +15,7 @@ def validate(w):
     assert set(w['jobs'])=={'verify','deploy'}
     assert 'environment' not in w['jobs']['verify']
     d=w['jobs']['deploy']
-    assert d['if']=="false && vars.LITS_DEPLOYMENT_ENABLED == 'true' && github.ref == 'refs/heads/main'"
+    assert d['if']=="vars.LITS_DEPLOYMENT_ENABLED == 'true' && github.ref == 'refs/heads/main'"
     assert d['needs']=='verify' and d['environment']=='lits-production'
     for job in w['jobs'].values():
         assert job['permissions']=={'contents':'read','actions':'read'}
@@ -23,7 +23,7 @@ def validate(w):
         assert steps[0]['with']=={'persist-credentials':'false','ref':'${{ github.sha }}'}
         download=next(s for s in steps if s.get('uses')=='actions/download-artifact@v4')
         assert download['with']=={'github-token':'${{ github.token }}','repository':'kbrindle2002/lockwooditsolutions',
-            'run-id':'47277990103','artifact-ids':'15814074458','path':'release','merge-multiple':'true'}
+            'run-id':'47319023576','artifact-ids':'15830574934','path':'release','merge-multiple':'true'}
         verifier=next(s for s in steps if s.get('run')=='node scripts/release-artifact.mjs verify')
         assert verifier['env']=={'EXPECTED_COMMIT':COMMIT,'EXPECTED_MANIFEST_SHA256':MANIFEST}
         assert steps.index(download)<steps.index(verifier)

@@ -1,10 +1,10 @@
 import {pathToFileURL} from 'node:url';
 export const RELEASE = Object.freeze({
   repository:'kbrindle2002/lockwooditsolutions',
-  commit:'3da400e54ad3304f0cbb8ad467d5e3d7d75d69d3',
-  run:47277990103, attempt:1, artifact:15814074458,
-  archive:'sha256:d48375dc2ce68b46ef841a1bdb6789f2dee61992abf2c7c9df1261f4124469bf',
-  manifest:'913410b85a726b0b109510cca1bdf340cef9160e398691df93399c459a4f0602',
+  commit:'bbf72c1930dff37a0b092710f1303152948f1940',
+  run:47319023576, attempt:1, artifact:15830574934,
+  archive:'sha256:5f1b4ce9a3275a72acfb23d13c96247b79d590f940042c930690d4013cf403b5',
+  manifest:'5e53488d3d34094fd5978adec2596354741c1aec9277ef4c25e0d5a741b48fde',
 });
 export function validateMetadata(run, artifact, jobs, now=Date.now()) {
   if (run.id!==RELEASE.run || run.head_sha!==RELEASE.commit || run.run_attempt!==RELEASE.attempt ||

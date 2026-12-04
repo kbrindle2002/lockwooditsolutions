@@ -4,7 +4,7 @@ import {RELEASE as R,validateMetadata} from './validated-release.mjs';
 import {OWNER,approvalComment,validateOwnerApproval} from './deployment-policy.mjs';
 function fixture(){return {
   run:{id:R.run,head_sha:R.commit,run_attempt:1,repository:{full_name:R.repository},head_repository:{full_name:R.repository},head_branch:'main',event:'push',status:'completed',conclusion:'success',path:'.github/workflows/azure-static-web-apps.yml'},
-  artifact:{id:R.artifact,name:`validated-site-${R.run}-1`,digest:R.archive,expired:false,expires_at:'2026-12-07T06:01:09Z',workflow_run:{id:R.run,head_sha:R.commit}},
+  artifact:{id:R.artifact,name:`validated-site-${R.run}-1`,digest:R.archive,expired:false,expires_at:'2026-12-07T10:47:18Z',workflow_run:{id:R.run,head_sha:R.commit}},
   jobs:{total_count:4,jobs:[{name:'rollback-checks',conclusion:'success'},{name:'Validate website and API',conclusion:'success'},{name:'deploy',conclusion:'skipped'},{name:'close_preview',conclusion:'skipped'}]}};}
 const now=Date.parse('2026-12-04T06:00:00Z');
 const check=f=>validateMetadata(f.run,f.artifact,f.jobs,now);
@@ -31,3 +31,8 @@ for(const [name,mutate] of Object.entries({
   incompleteJobs:f=>f.jobs.total_count++, deployed:f=>f.jobs.jobs[2].conclusion='success',
   failedTests:f=>f.jobs.jobs[0].conclusion='failure',
 }))test(`rejects ${name}`,()=>{const f=fixture();mutate(f);assert.throws(()=>check(f));});
+
+test('rejects retired 3da400e artifact identity',()=>{
+  const f=fixture();f.run.head_sha='3da400e54ad3304f0cbb8ad467d5e3d7d75d69d3';f.run.id=47277990103;
+  f.artifact.id=15814074458;assert.throws(()=>check(f));
+});
