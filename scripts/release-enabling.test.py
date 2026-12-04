@@ -40,7 +40,7 @@ class Tests(unittest.TestCase):
         steps=job['steps']; commands=[s.get('run','') for s in steps]
         self.assertIn('node scripts/check-deployment-gate.mjs',commands)
         self.assertIn('node scripts/release-artifact.mjs verify',commands)
-        self.assertEqual(steps[-1]['uses'],'Azure/static-web-apps-deploy@v1')
+        self.assertEqual(steps[-1]['uses'],'Azure/static-web-apps-deploy@4d27395796ac319302594769cfe812bd207490b1')
         self.assertEqual(steps[-1]['with']['skip_app_build'],'true')
         self.assertEqual(steps[-1]['with']['skip_api_build'],'true')
         verifier=next(s for s in steps if s.get('run')=='node scripts/release-artifact.mjs verify')

@@ -1,3 +1,4 @@
+import { validateStaticConfig } from './static-config.mjs';
 import { readdir, readFile, stat } from "node:fs/promises";
 import { resolve, relative, extname } from "node:path";
 
@@ -69,6 +70,7 @@ try {
 }
 
 if (staticConfig) {
+  try { validateStaticConfig(staticConfig); } catch(error) { errors.push(error.message); }
   const csp =
     staticConfig.globalHeaders?.["Content-Security-Policy"] || "";
   const actualFrameSources = cspDirectiveSources(csp, "frame-src");

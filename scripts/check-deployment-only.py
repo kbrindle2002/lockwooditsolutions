@@ -15,7 +15,7 @@ def validate(w):
     assert set(w['jobs'])=={'verify','deploy'}
     assert 'environment' not in w['jobs']['verify']
     d=w['jobs']['deploy']
-    assert d['if']=="vars.LITS_DEPLOYMENT_ENABLED == 'true' && github.ref == 'refs/heads/main'"
+    assert d['if']=="false && vars.LITS_DEPLOYMENT_ENABLED == 'true' && github.ref == 'refs/heads/main'"
     assert d['needs']=='verify' and d['environment']=='lits-production'
     for job in w['jobs'].values():
         assert job['permissions']=={'contents':'read','actions':'read'}
@@ -33,7 +33,7 @@ def validate(w):
     gate=next(s for s in steps if s.get('run')==f'env GITHUB_SHA={COMMIT} node scripts/check-deployment-gate.mjs')
     assert gate['env']=={'GH_TOKEN':'${{ github.token }}','LITS_ENVIRONMENT':'lits-production','LITS_MANIFEST_SHA256':MANIFEST}
     assert steps.index(gate)<next(i for i,s in enumerate(steps) if s.get('run')=='node scripts/validated-release.mjs')
-    assert steps[-1]['uses']=='Azure/static-web-apps-deploy@v1'
+    assert steps[-1]['uses']=='Azure/static-web-apps-deploy@4d27395796ac319302594769cfe812bd207490b1'
     assert steps[-1]['with']=={'azure_static_web_apps_api_token':'${{ secrets.LITS_SWA_DEPLOYMENT_TOKEN }}',
         'action':'upload','app_location':'release/app','api_location':'release/api','output_location':'',
         'skip_app_build':'true','skip_api_build':'true','production_branch':'main'}

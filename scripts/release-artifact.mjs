@@ -1,3 +1,4 @@
+import { validateStaticConfig } from './static-config.mjs';
 import { createHash } from 'node:crypto';
 import { lstat,readdir,readFile,mkdir,copyFile,writeFile,appendFile } from 'node:fs/promises';
 import { resolve,join,relative,sep } from 'node:path';
@@ -75,5 +76,6 @@ if (mode === 'package') {
   for (const required of ['app/index.html','app/staticwebapp.config.json']) {
     if (!manifest.files.some(file => file.path === required)) throw new Error('Required static output missing');
   }
+  validateStaticConfig(JSON.parse(await readFile(join(root,'app/staticwebapp.config.json'),'utf8')));
   console.log('Package commit, complete file set and SHA-256 hashes verified');
 }
